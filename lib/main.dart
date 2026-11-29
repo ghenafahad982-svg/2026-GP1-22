@@ -8,10 +8,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:geolocator/geolocator.dart';
 
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-
 import 'firebase_options.dart';
 import 'services/notification_service.dart';
 import 'raqeeb_ui.dart';
@@ -29,47 +25,6 @@ final GlobalKey<NavigatorState> raqeebNavigatorKey =
 
 final Set<String> _handledForegroundIncidentIds = <String>{};
 Future<void> _foregroundAlertQueue = Future<void>.value();
-
-Future<void> dismissRaqeebIncident(String incidentId) async {
-  final user = FirebaseAuth.instance.currentUser;
-
-  if (user == null) {
-    throw Exception('not_signed_in');
-  }
-
-  final token = await user.getIdToken();
-
-  if (token == null || token.isEmpty) {
-    throw Exception('missing_token');
-  }
-
-  final uri = Uri.parse(
-    'https://raqeebserver.onrender.com/incidents/'
-    '${Uri.encodeComponent(incidentId)}/action',
-  );
-
-  final response = await http
-      .post(
-        uri,
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode({'action': 'dismiss'}),
-      )
-      .timeout(const Duration(seconds: 30));
-
-  if (response.statusCode != 200) {
-    throw Exception('dismiss_failed_${response.statusCode}');
-  }
-
-  final result = jsonDecode(response.body);
-
-  if (result is! Map<String, dynamic> || result['success'] != true) {
-    throw Exception('invalid_dismiss_response');
-  }
-}
 
 void showRaqeebForegroundAlert({
   required String incidentId,
@@ -120,7 +75,8 @@ void showRaqeebForegroundAlert({
                   body.toLowerCase().contains('knife')
                       ? 'تم اكتشاف سكين'
                       : body.toLowerCase().contains('firearm') ||
-                            body.toLowerCase().contains('gun')
+                            body.toLowerCase().contains('gun') ||
+                            body.toLowerCase().contains('pistol')
                       ? 'تم اكتشاف سلاح ناري'
                       : 'تم اكتشاف تهديد',
                   body,
@@ -257,6 +213,7 @@ Future<void> main() async {
   FirebaseMessaging.onBackgroundMessage(raqeebBackgroundHandler);
 
   await NotificationService.instance.initialize();
+  await NotificationService.instance.handleLaunch();
 
   // Receive FCM notifications while the app is open.
   FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
@@ -624,7 +581,50 @@ class MainNavigation extends StatefulWidget {
   State<MainNavigation> createState() => _MainNavigationState();
 }
 
-class _MainNavigationState extends State<MainNavigation> {
+class _MainNavigationState extends State<MainNavigation>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NotificationService.instance.openAlerts.addListener(
+      _openNotificationAlerts,
+    );
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _openNotificationAlerts(),
+    );
+  }
+
+  void _openNotificationAlerts() {
+    if (!mounted || !NotificationService.instance.takeOpenAlerts()) return;
+    final navigator = raqeebNavigatorKey.currentState;
+    navigator?.popUntil((route) => route.isFirst);
+    setState(() {
+      selectedIndex = 2;
+      _alertsRefreshKey++;
+      _historyRefreshKey++;
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      setState(() {
+        _alertsRefreshKey++;
+        _historyRefreshKey++;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    NotificationService.instance.openAlerts.removeListener(
+      _openNotificationAlerts,
+    );
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   int selectedIndex = 0;
   int _historyRefreshKey = 0;
   int _alertsRefreshKey = 0;
