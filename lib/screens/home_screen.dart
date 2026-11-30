@@ -102,6 +102,7 @@ Future<List<Map<String, dynamic>>> _fetchRecentAlerts() async {
   return incidents.take(2).toList();
 }
 
+  Object? _lastStatusError;
   bool _checkingDeviceStatus = false;
   int _consecutiveStatusFailures = 0;
 
@@ -121,22 +122,26 @@ Future<List<Map<String, dynamic>>> _fetchRecentAlerts() async {
         },
       ).timeout(const Duration(seconds: 15));
 
-      if (response.statusCode != 200) throw StateError('status_error');
+      if (response.statusCode != 200) throw StateError('server_error_${response.statusCode}');
       final data = jsonDecode(response.body);
       if (data is! Map<String, dynamic> ||
           data['success'] != true || data['online'] is! bool) {
         throw const FormatException('Invalid device status response');
       }
       _consecutiveStatusFailures = 0;
+      _lastStatusError = null;
       final nextStatus = data['online'] == true ? 'online' : 'offline';
       if (mounted && deviceStatus != nextStatus) {
         setState(() => deviceStatus = nextStatus);
       }
-    } catch (_) {
+    } catch (error) {
       // Do not flash 'Unavailable' for a single transient request failure.
       _consecutiveStatusFailures++;
-      if (_consecutiveStatusFailures >= 3 && mounted && deviceStatus != 'error') {
-        setState(() => deviceStatus = 'error');
+      if (_consecutiveStatusFailures >= 3 && mounted) {
+        setState(() {
+          deviceStatus = 'error';
+          _lastStatusError = error;
+        });
       }
     } finally {
       _checkingDeviceStatus = false;
@@ -173,7 +178,7 @@ Future<List<Map<String, dynamic>>> _fetchRecentAlerts() async {
     final statusMessage = checking
         ? tr(context, 'جاري التحقق من اتصال الجهاز', 'Checking device connectivity')
         : error
-            ? tr(context, 'تعذر الوصول إلى السيرفر', 'Could not reach the server')
+            ? _connectionMessage(context, _lastStatusError ?? StateError('status_error'))
             : online
                 ? tr(context, 'جهاز رقيب متصل بالسيرفر', 'Raqeeb device is connected to the server')
                 : tr(context, 'جهاز رقيب غير متصل بالسيرفر', 'Raqeeb device is disconnected from the server');
@@ -305,10 +310,9 @@ FutureBuilder<List<Map<String, dynamic>>>(
     }
 
     if (snapshot.hasError) {
-      return Text(
-        tr(context, 'تعذر تحميل التنبيهات', 'Could not load alerts'),
-        style: TextStyle(color: RaqeebColors.secondary(dark)),
-      );
+      return _loadError(context, snapshot.error!,
+        tr(context, 'تعذّر تحميل آخر التنبيهات', 'Unable to load recent alerts'),
+        _refreshRecentAlerts);
     }
 
     final latest = snapshot.data ?? [];
@@ -366,4 +370,55 @@ FutureBuilder<List<Map<String, dynamic>>>(
       )),
     );
   }
+}
+
+// A transport failure does not prove that the phone is offline.
+String _connectionMessage(BuildContext context, Object error) {
+  final message = error.toString().toLowerCase();
+  if (error is FirebaseAuthException &&
+      error.code == 'network-request-failed' ||
+      error is http.ClientException ||
+      message.contains('socketexception')) {
+    return tr(context,
+        'تعذّر الاتصال. يرجى التحقق من اتصال الإنترنت وإعادة المحاولة.',
+        'Connection failed. Please check your internet connection and try again.');
+  }
+  if (error is TimeoutException) {
+    return tr(context,
+        'استغرق الاتصال وقتًا أطول من المتوقع. يرجى إعادة المحاولة.',
+        'The connection timed out. Please try again.');
+  }
+  if (message.contains('not_signed_in') || message.contains('missing_token') ||
+      message.contains('unauthorized') || message.contains('server_error_401')) {
+    return tr(context, 'تعذّر التحقق من تسجيل الدخول. يرجى تسجيل الدخول مجددًا.',
+        'Unable to verify your session. Please sign in again.');
+  }
+  if (message.contains('forbidden') || message.contains('server_error_403')) {
+    return tr(context, 'هذا الحساب غير مخوّل بالوصول إلى البيانات.',
+        'This account is not authorized to access this data.');
+  }
+  return tr(context, 'تعذّر الاتصال بالخدمة أو تحميل البيانات. يرجى إعادة المحاولة لاحقًا.',
+      'Unable to access the service or load data. Please try again later.');
+}
+
+Widget _loadError(BuildContext context, Object error, String title,
+    VoidCallback retry) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.cloud_off_outlined, size: 38, color: RaqeebColors.secondary(dark)),
+      const SizedBox(height: 12),
+      Text(title, textAlign: TextAlign.center,
+        style: TextStyle(color: RaqeebColors.text(dark), fontSize: 16,
+          fontWeight: FontWeight.w600)),
+      const SizedBox(height: 8),
+      Text(_connectionMessage(context, error), textAlign: TextAlign.center,
+        style: TextStyle(color: RaqeebColors.secondary(dark), fontSize: 13)),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: retry,
+        icon: const Icon(Icons.refresh_rounded),
+        label: Text(tr(context, 'إعادة المحاولة', 'Retry'))),
+    ]),
+  );
 }

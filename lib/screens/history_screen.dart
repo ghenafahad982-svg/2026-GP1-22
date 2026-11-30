@@ -464,20 +464,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(tr(context, 'تعذر تحميل سجل الحوادث', 'Could not load incident history')),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: _refresh,
-                    icon: const Icon(Icons.refresh),
-                    label: Text(tr(context, 'إعادة المحاولة', 'Retry')),
-                  ),
-                ]),
-              ),
-            );
+            return Center(child: _loadError(context, snapshot.error!,
+              tr(context, 'تعذّر تحميل سجل الحوادث', 'Unable to load incident history'),
+              _refresh));
           }
           final items = snapshot.data ?? [];
           if (items.isEmpty) {
@@ -503,4 +492,55 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
     );
   }
+}
+
+// A transport failure does not prove that the phone is offline.
+String _connectionMessage(BuildContext context, Object error) {
+  final message = error.toString().toLowerCase();
+  if (error is FirebaseAuthException &&
+      error.code == 'network-request-failed' ||
+      error is http.ClientException ||
+      message.contains('socketexception')) {
+    return tr(context,
+        'تعذّر الاتصال. يرجى التحقق من اتصال الإنترنت وإعادة المحاولة.',
+        'Connection failed. Please check your internet connection and try again.');
+  }
+  if (error is TimeoutException) {
+    return tr(context,
+        'استغرق الاتصال وقتًا أطول من المتوقع. يرجى إعادة المحاولة.',
+        'The connection timed out. Please try again.');
+  }
+  if (message.contains('not_signed_in') || message.contains('missing_token') ||
+      message.contains('unauthorized') || message.contains('server_error_401')) {
+    return tr(context, 'تعذّر التحقق من تسجيل الدخول. يرجى تسجيل الدخول مجددًا.',
+        'Unable to verify your session. Please sign in again.');
+  }
+  if (message.contains('forbidden') || message.contains('server_error_403')) {
+    return tr(context, 'هذا الحساب غير مخوّل بالوصول إلى البيانات.',
+        'This account is not authorized to access this data.');
+  }
+  return tr(context, 'تعذّر الاتصال بالخدمة أو تحميل البيانات. يرجى إعادة المحاولة لاحقًا.',
+      'Unable to access the service or load data. Please try again later.');
+}
+
+Widget _loadError(BuildContext context, Object error, String title,
+    VoidCallback retry) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.cloud_off_outlined, size: 38, color: RaqeebColors.secondary(dark)),
+      const SizedBox(height: 12),
+      Text(title, textAlign: TextAlign.center,
+        style: TextStyle(color: RaqeebColors.text(dark), fontSize: 16,
+          fontWeight: FontWeight.w600)),
+      const SizedBox(height: 8),
+      Text(_connectionMessage(context, error), textAlign: TextAlign.center,
+        style: TextStyle(color: RaqeebColors.secondary(dark), fontSize: 13)),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: retry,
+        icon: const Icon(Icons.refresh_rounded),
+        label: Text(tr(context, 'إعادة المحاولة', 'Retry'))),
+    ]),
+  );
 }
