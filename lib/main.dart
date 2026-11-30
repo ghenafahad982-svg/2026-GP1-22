@@ -272,11 +272,41 @@ class _RaqeebAppState extends State<RaqeebApp> with WidgetsBindingObserver {
   bool _isUpdatingLocation = false;
 
   static const _cities = <String, (double, double)>{
-    'riyadh': (24.7136, 46.6753),
+    'abha': (18.2164, 42.5053),
+    'umluj': (25.0500, 37.2667),
+    'albaha': (20.0129, 41.4677),
+    'buraidah': (26.3592, 43.9818),
+    'bisha': (20.0000, 42.6000),
+    'tabuk': (28.3838, 36.5662),
+    'jazan': (16.8892, 42.5611),
     'jeddah': (21.5433, 39.1728),
+    'hail': (27.5114, 41.7208),
+    'hafr_albatin': (28.4328, 45.9708),
+    'haql': (29.2858, 34.9470),
+    'khamis_mushait': (18.3064, 42.7289),
+    'khobar': (26.2172, 50.1971),
+    'alkharj': (24.1556, 47.3346),
+    'khafji': (28.4391, 48.4913),
     'dammam': (26.4207, 50.0888),
-    'makkah': (21.3891, 39.8579),
+    'dawadmi': (24.5077, 44.3924),
+    'riyadh': (24.7136, 46.6753),
+    'zulfi': (26.2995, 44.8154),
+    'sakaka': (29.9697, 40.2064),
+    'sharurah': (17.4895, 47.1214),
+    'shaqra': (25.2473, 45.2520),
+    'taif': (21.2703, 40.4158),
+    'turaif': (31.6725, 38.6637),
+    'arar': (30.9753, 41.0381),
+    'alula': (26.6085, 37.9232),
+    'unaizah': (26.0843, 43.9936),
+    'qurayyat': (31.3318, 37.3428),
+    'qunfudhah': (19.1264, 41.0789),
+    'qatif': (26.5654, 50.0089),
     'madinah': (24.5247, 39.5692),
+    'makkah': (21.3891, 39.8579),
+    'najran': (17.5656, 44.2289),
+    'hofuf': (25.3647, 49.5876),
+    'yanbu': (24.0895, 38.0618),
   };
 
   Timer? _clockTimer;
@@ -382,11 +412,11 @@ class _RaqeebAppState extends State<RaqeebApp> with WidgetsBindingObserver {
         return;
       }
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.low,
-          timeLimit: Duration(seconds: 12),
-        ),
-      );
+  locationSettings: const LocationSettings(
+    accuracy: LocationAccuracy.high,
+    timeLimit: Duration(seconds: 30),
+  ),
+);
       if (!mounted || locationMode != 'device') return;
       setState(() {
         _latitude = position.latitude;
@@ -394,8 +424,9 @@ class _RaqeebAppState extends State<RaqeebApp> with WidgetsBindingObserver {
         _gpsAvailable = true;
       });
       _checkClock();
-    } catch (_) {
-      if (mounted) {
+    } catch (e) {
+  debugPrint('GPS ERROR: $e');
+  if (mounted) {
         setState(() {
           _gpsAvailable = false;
           _setFallbackCoordinates();

@@ -258,34 +258,6 @@ Future<void> _updateIncidentAction(
     return data['signedUrl'] as String;
   }
 
-  String _errorMessage(BuildContext context, Object error) {
-    final message = error.toString();
-
-    if (message.contains('not_signed_in') ||
-        message.contains('missing_token') ||
-        message.contains('unauthorized')) {
-      return tr(
-        context,
-        'تعذر التحقق من تسجيل الدخول. سجّلي الدخول مرة أخرى.',
-        'Authentication failed. Please sign in again.',
-      );
-    }
-
-    if (message.contains('forbidden')) {
-      return tr(
-        context,
-        'هذا الحساب غير مخوّل بعرض الحوادث.',
-        'This account is not authorized to view incidents.',
-      );
-    }
-
-    return tr(
-      context,
-      'تعذر جلب الحوادث من السيرفر. تحققي من الاتصال ثم أعيدي المحاولة.',
-      'Could not load incidents. Check your connection and retry.',
-    );
-  }
-
   String _threatName(BuildContext context, String type) {
     switch (type.toLowerCase()) {
       case 'knife':
@@ -749,17 +721,9 @@ Future<void> _dismissIncident(String eventId) async {
                 );
               }
               if (snapshot.hasError) {
-                return Column(children: [
-                  Text(_errorMessage(context, snapshot.error!),
-                    style: TextStyle(color: RaqeebColors.text(dark)),
-                    textAlign: TextAlign.center),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: _refreshIncidents,
-                    icon: const Icon(Icons.refresh),
-                    label: Text(tr(context, 'إعادة المحاولة', 'Retry')),
-                  ),
-                ]);
+                return _loadError(context, snapshot.error!,
+                  tr(context, 'تعذّر تحميل التنبيهات', 'Unable to load alerts'),
+                  _refreshIncidents);
               }
               final incidents = snapshot.data ?? [];
               final unread = incidents.where((incident) =>
@@ -784,4 +748,55 @@ Future<void> _dismissIncident(String eventId) async {
       ),
     );
   }
+}
+
+// A transport failure does not prove that the phone is offline.
+String _connectionMessage(BuildContext context, Object error) {
+  final message = error.toString().toLowerCase();
+  if (error is FirebaseAuthException &&
+      error.code == 'network-request-failed' ||
+      error is http.ClientException ||
+      message.contains('socketexception')) {
+    return tr(context,
+        'تعذّر الاتصال. يرجى التحقق من اتصال الإنترنت وإعادة المحاولة.',
+        'Connection failed. Please check your internet connection and try again.');
+  }
+  if (error is TimeoutException) {
+    return tr(context,
+        'استغرق الاتصال وقتًا أطول من المتوقع. يرجى إعادة المحاولة.',
+        'The connection timed out. Please try again.');
+  }
+  if (message.contains('not_signed_in') || message.contains('missing_token') ||
+      message.contains('unauthorized') || message.contains('server_error_401')) {
+    return tr(context, 'تعذّر التحقق من تسجيل الدخول. يرجى تسجيل الدخول مجددًا.',
+        'Unable to verify your session. Please sign in again.');
+  }
+  if (message.contains('forbidden') || message.contains('server_error_403')) {
+    return tr(context, 'هذا الحساب غير مخوّل بالوصول إلى البيانات.',
+        'This account is not authorized to access this data.');
+  }
+  return tr(context, 'تعذّر الاتصال بالخدمة أو تحميل البيانات. يرجى إعادة المحاولة لاحقًا.',
+      'Unable to access the service or load data. Please try again later.');
+}
+
+Widget _loadError(BuildContext context, Object error, String title,
+    VoidCallback retry) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.cloud_off_outlined, size: 38, color: RaqeebColors.secondary(dark)),
+      const SizedBox(height: 12),
+      Text(title, textAlign: TextAlign.center,
+        style: TextStyle(color: RaqeebColors.text(dark), fontSize: 16,
+          fontWeight: FontWeight.w600)),
+      const SizedBox(height: 8),
+      Text(_connectionMessage(context, error), textAlign: TextAlign.center,
+        style: TextStyle(color: RaqeebColors.secondary(dark), fontSize: 13)),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: retry,
+        icon: const Icon(Icons.refresh_rounded),
+        label: Text(tr(context, 'إعادة المحاولة', 'Retry'))),
+    ]),
+  );
 }
